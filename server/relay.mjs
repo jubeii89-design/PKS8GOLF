@@ -527,9 +527,28 @@ function clientIp(req) {
   return req.socket.remoteAddress ?? "unknown";
 }
 
-/** Enough of an address to be plausible; Square will reject a truly bad one. */
+/**
+ * The characters that confuse address parsers, refused outright.
+ *
+ * RFC 5322 allows quoted local parts, comments in parentheses, and angle
+ * brackets, and parsing them correctly is hard enough to have produced a
+ * steady run of advisories — including one where a `>` inside a quoted local
+ * part ends the address early and the mail goes to a domain the header never
+ * named. This address arrives from a public form and we send a PIN to it, so
+ * that is a credential delivered to someone else's domain.
+ *
+ * The library is patched, but the mail path should not rest on that alone,
+ * and nobody entering a golf tournament has a bracket in their email.
+ */
+const ADDRESS_PARSER_BAIT = /[<>()[\]\\,;:"]/;
+
+/** Enough of an address to be plausible, and nothing a parser can misread. */
 function looksLikeEmail(value) {
-  return typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) && value.length <= 254;
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length > 254) return false;
+  if (ADDRESS_PARSER_BAIT.test(trimmed)) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
 }
 
 /**

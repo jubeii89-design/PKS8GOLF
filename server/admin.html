@@ -202,6 +202,23 @@ function playerRow(p, { withActions = true } = {}) {
         const r = await api("/admin/unlock", { method: "POST", body: JSON.stringify({ playerId: p.playerId }) });
         say(r.wasLocked ? `${p.name} unlocked — they can try their PIN again.` : `${p.name} was not locked.`);
       }));
+    } else {
+      // Paying by PayPal or e-transfer: nothing tells the server the money
+      // arrived, so this button is the only way this player ever plays.
+      // Confirm against the payment reference, which is their ID.
+      td.appendChild(actionButton("Mark paid & send PIN", async () => {
+        if (!confirm(
+          `Confirm payment received from ${p.name}?\n\n` +
+          `Reference to look for: ${p.playerId}\n\n` +
+          `This issues their PIN and emails it. Only do it once you have seen the money.`
+        )) return;
+        const r = await api("/admin/mark-paid", { method: "POST", body: JSON.stringify({ playerId: p.playerId }) });
+        if (r.alreadyPaid) say(`${p.name} was already marked paid — nothing sent.`);
+        else say(r.emailed
+          ? `${p.name} marked paid. PIN emailed.`
+          : `${p.name} marked paid, but the email did NOT send (${r.reason ?? "unknown"}). Use Re-send PIN once mail is working.`, r.emailed);
+        await refresh();
+      }));
     }
     tr.appendChild(td);
   }
@@ -227,25 +244,37 @@ function renderAttention() {
   // Paid and cannot play: either no PIN was ever issued, or they never started.
   const stuck = players.filter((p) => p.status === "paid" && !p.hasPin);
   const notPlayed = players.filter((p) => p.status === "paid" && p.hasPin && p.rounds === 0);
+  // Registered and waiting on a human to confirm their money. First, because
+  // when payment is by e-transfer this is the queue that holds up the event.
+  const awaiting = players.filter((p) => p.status !== "paid");
 
   box.replaceChildren();
-  if (stuck.length === 0 && notPlayed.length === 0) {
+  if (stuck.length === 0 && notPlayed.length === 0 && awaiting.length === 0) {
     const p = document.createElement("p");
     p.className = "empty";
     p.textContent = "Nobody is stuck. Everyone who has paid holds a PIN.";
     box.appendChild(p);
     return;
   }
+  if (awaiting.length) {
+    const h = document.createElement("p");
+    h.className = "muted";
+    h.textContent =
+      `${awaiting.length} registered and waiting on payment — check for their ID as the reference, ` +
+      `then mark them paid. They cannot play until you do.`;
+    box.append(h, table(awaiting));
+  }
   if (stuck.length) {
     const h = document.createElement("p");
     h.className = "muted";
+    h.style.marginTop = awaiting.length ? "18px" : "0";
     h.textContent = `${stuck.length} paid but hold no PIN — they cannot play until it is re-sent.`;
     box.append(h, table(stuck));
   }
   if (notPlayed.length) {
     const h = document.createElement("p");
     h.className = "muted";
-    h.style.marginTop = stuck.length ? "18px" : "0";
+    h.style.marginTop = stuck.length || awaiting.length ? "18px" : "0";
     h.textContent = `${notPlayed.length} paid and have not finished a round yet.`;
     box.append(h, table(notPlayed));
   }

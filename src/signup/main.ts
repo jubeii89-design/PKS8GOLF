@@ -23,6 +23,19 @@ interface TournamentInfo {
   entryFeeCents: number;
   currency: string;
   acceptingSignups: boolean;
+  entryMode?: "square" | "manual" | "closed";
+  payment?: PaymentInstructions | null;
+}
+
+/** How to pay when there is no card processor in the loop. */
+interface PaymentInstructions {
+  amountCents: number;
+  currency: string;
+  /** The player's own ID. They must quote it or the money cannot be matched. */
+  reference: string | null;
+  paypalUrl: string | null;
+  etransferEmail: string | null;
+  note: string | null;
 }
 
 const root = document.getElementById("signup")!;
@@ -50,6 +63,70 @@ function renderUnavailable(message: string): void {
   card.append(
     el("h1", "signup-title", "Signups are not open"),
     el("p", "signup-note", message),
+    Object.assign(el("a", "signup-back", "Back to the game"), { href: "../play/" }),
+  );
+  root.appendChild(card);
+}
+
+/**
+ * Registered, now go and pay.
+ *
+ * The reference is the whole screen. An e-transfer arrives as a name and an
+ * amount in someone's bank, and two players called Gordon both sent $25 — the
+ * only thing that ties money to an entry is the ID they quote, so it is
+ * stated once, large, and repeated in the instruction for each method.
+ */
+function renderHowToPay(info: TournamentInfo, pay: PaymentInstructions): void {
+  root.replaceChildren();
+  const card = el("div", "signup-card");
+  const amount = money(pay.amountCents, pay.currency);
+
+  card.append(
+    el("h1", "signup-title", "You're registered"),
+    el("p", "signup-note", `One step left: send ${amount} and quote the reference below.`),
+  );
+
+  const refBox = el("div", "pay-reference");
+  refBox.append(
+    el("span", "pay-reference-label", "YOUR REFERENCE — include this with the payment"),
+    el("strong", "pay-reference-value", pay.reference ?? ""),
+  );
+  card.appendChild(refBox);
+
+  const list = el("ul", "pay-methods");
+  if (pay.etransferEmail) {
+    const li = el("li");
+    li.append(
+      el("span", "pay-method-name", "Interac e-transfer"),
+      el("span", "pay-method-detail", `Send ${amount} to ${pay.etransferEmail}`),
+      el("span", "pay-method-detail", `Put ${pay.reference ?? "your reference"} in the message field.`),
+    );
+    list.appendChild(li);
+  }
+  if (pay.paypalUrl) {
+    const li = el("li");
+    const link = Object.assign(el("a", "pay-method-link", "Pay with PayPal"), {
+      href: pay.paypalUrl,
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
+    li.append(
+      el("span", "pay-method-name", "PayPal"),
+      link,
+      el("span", "pay-method-detail", `Add ${pay.reference ?? "your reference"} to the note.`),
+    );
+    list.appendChild(li);
+  }
+  card.appendChild(list);
+
+  if (pay.note) card.appendChild(el("p", "signup-note", pay.note));
+  card.append(
+    el(
+      "p",
+      "signup-note",
+      "Your Player ID and PIN are emailed once we've confirmed the payment — usually the " +
+        "same day. You need both to play, so keep an eye on your inbox.",
+    ),
     Object.assign(el("a", "signup-back", "Back to the game"), { href: "../play/" }),
   );
   root.appendChild(card);
@@ -126,10 +203,25 @@ function renderForm(info: TournamentInfo): void {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: nameInput.value.trim(), email: emailInput.value.trim() }),
       });
-      const body = (await res.json()) as { checkoutUrl?: string; error?: string };
-      if (!res.ok || !body.checkoutUrl) {
-        throw new Error(body.error ?? "Something went wrong. Please try again.");
+      const body = (await res.json()) as {
+        checkoutUrl?: string;
+        playerId?: string;
+        entryMode?: string;
+        payment?: PaymentInstructions;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(body.error ?? "Something went wrong. Please try again.");
+
+      // Paying by PayPal or e-transfer: there is nowhere to send them, so the
+      // instructions are the page. They are registered either way — treating a
+      // missing checkout URL as a failure would tell someone their entry had
+      // not worked when it had.
+      if (body.entryMode === "manual" && body.payment) {
+        renderHowToPay(info, body.payment);
+        return;
       }
+
+      if (!body.checkoutUrl) throw new Error(body.error ?? "Something went wrong. Please try again.");
       // Square's hosted page takes it from here.
       window.location.href = body.checkoutUrl;
     } catch (err) {

@@ -8,12 +8,13 @@
  * Usage:  node scripts/admin-check.mjs
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, existsSync, globSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { Db } from "../server/db.mjs";
 import { Roster } from "../server/roster.mjs";
+import { chromiumPath } from "./lib/chromium.mjs";
 
 const PORT = 8975;
 const DATA_DIR = mkdtempSync(join(tmpdir(), "admin-check-"));
@@ -73,7 +74,7 @@ check(
 );
 check((await fetch(`${base}/admin`)).status === 200, "the page itself is served (it carries no data)");
 
-const exe = globSync(`${process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers"}/chromium-*/chrome-linux/chrome`).find(existsSync);
+const exe = chromiumPath();
 const browser = await chromium.launch({ executablePath: exe, args: ["--no-sandbox"] });
 const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
 const errors = [];

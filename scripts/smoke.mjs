@@ -9,18 +9,10 @@
  * CHROMIUM_PATH defaults to the Playwright-managed Chromium; override for CI.
  */
 import { chromium } from "playwright-core";
-import { existsSync } from "node:fs";
-import { globSync } from "node:fs";
+import { chromiumPath } from "./lib/chromium.mjs";
 
-function findChromium() {
-  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers";
-  const hits = globSync(`${root}/chromium-*/chrome-linux/chrome`);
-  if (hits[0] && existsSync(hits[0])) return hits[0];
-  throw new Error("Chromium not found; set CHROMIUM_PATH");
-}
 
-const EXE = findChromium();
+const EXE = chromiumPath();
 const BASE = process.env.BASE_URL || "http://localhost:4317";
 const OUT = process.env.OUT_DIR || ".";
 

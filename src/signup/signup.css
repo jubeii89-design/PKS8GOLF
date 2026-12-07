@@ -148,3 +148,73 @@
   font-size: 13px;
   color: #9fbfa8;
 }
+
+/* --- "you're registered, now go and pay" ------------------------------- */
+/* The reference is the only link between a bank transfer and an entry, so
+   it gets the weight on this screen: boxed, large, and monospaced so a 1
+   and an I cannot be confused when someone retypes it into their banking
+   app. */
+.pay-reference {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 18px 0;
+  padding: 14px 16px;
+  text-align: center;
+  background: rgba(232, 199, 102, 0.1);
+  border: 1px solid rgba(232, 199, 102, 0.45);
+  border-radius: 10px;
+}
+
+.pay-reference-label {
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  color: #c9b277;
+}
+
+.pay-reference-value {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 22px;
+  letter-spacing: 0.06em;
+  color: #f2d67e;
+  overflow-wrap: anywhere;
+}
+
+.pay-methods {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.pay-methods li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
+
+.pay-method-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #eaf3ec;
+}
+
+.pay-method-detail {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #9fbfa8;
+  overflow-wrap: anywhere;
+}
+
+.pay-method-link {
+  align-self: flex-start;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f2d67e;
+}

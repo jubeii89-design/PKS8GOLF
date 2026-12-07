@@ -10,17 +10,17 @@
  * Usage:  node scripts/audio-check.mjs path/to/single-file.html
  */
 import { chromium } from "playwright-core";
-import { existsSync, globSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { chromiumPath } from "./lib/chromium.mjs";
 
 const FILE = process.argv[2] ?? resolve("PKS8GOLF-play.html");
 if (!existsSync(FILE)) {
   console.error(`no such file: ${FILE}\nbuild one first:  npm run singlefile`);
   process.exit(1);
 }
-const EXE = process.env.CHROMIUM_PATH
-  ?? globSync(`${process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers"}/chromium-*/chrome-linux/chrome`).find(existsSync);
+const EXE = chromiumPath();
 
 let pass = 0, fail = 0;
 const check = (cond, msg) => {

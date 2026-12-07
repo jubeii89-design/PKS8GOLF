@@ -91,6 +91,23 @@ export class Roster {
     return this.#db.playerById(playerId);
   }
 
+  /**
+   * Payment cleared, confirmed by a person rather than a webhook.
+   *
+   * An e-transfer lands in a bank account and a PayPal payment lands in an
+   * inbox; neither tells this server anything. So the organiser is the oracle:
+   * they see the money arrive against the player's ID and say so here. Same
+   * effect as the webhook path and the same idempotence, because a second
+   * click is usually a slow page rather than a second payment.
+   */
+  markPaidById(playerId) {
+    const player = this.#db.playerById(String(playerId).trim());
+    if (!player) return { ok: false, reason: "unknown-player" };
+    if (player.status === PAID) return { ok: true, alreadyPaid: true, entry: toEntry(player) };
+    this.#db.markPaid(player.player_id, new Date().toISOString());
+    return { ok: true, alreadyPaid: false, entry: toEntry(this.#db.playerById(player.player_id)) };
+  }
+
   /** Payment cleared: the credentials go live. Idempotent — Square retries webhooks. */
   markPaid(orderId) {
     const player = this.#db.playerByOrder(orderId);

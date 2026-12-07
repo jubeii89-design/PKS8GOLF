@@ -18,7 +18,7 @@
     "auth:check": "npm run build:server && node scripts/auth-check.mjs",
     "build:server": "tsc -p tsconfig.server.json",
     "verify:check": "npm run build:server && node scripts/verify-check.mjs",
-    "checks": "npm run auth:check && npm run relay:check && npm run signup:check && npm run verify:check && npm run ops:check && npm run claim:check && npm run score:check && npm run sum:check && npm run resilience:check && npm run admin:check",
+    "checks": "npm run auth:check && npm run relay:check && npm run signup:check && npm run verify:check && npm run ops:check && npm run claim:check && npm run score:check && npm run sum:check && npm run resilience:check && npm run admin:check && npm run manual:check",
     "ops:check": "npm run build:server && node scripts/ops-check.mjs",
     "claim:check": "npm run build:server && node scripts/claim-check.mjs",
     "score:check": "npm run build:server && node scripts/score-encoding-check.mjs",
@@ -28,7 +28,8 @@
     "admin:check": "npm run build:server && node scripts/admin-check.mjs",
     "solo:check": "node scripts/solo-check.mjs",
     "singlefile": "node scripts/build-singlefile.mjs",
-    "audio:check": "node scripts/audio-check.mjs"
+    "audio:check": "node scripts/audio-check.mjs",
+    "manual:check": "npm run build:server && node scripts/manual-entry-check.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.61.1",

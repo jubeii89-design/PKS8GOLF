@@ -88,6 +88,52 @@ const PLAY_URL = process.env.PLAY_URL ?? "https://www.strategictitans.ca/play/";
  * date that has not been fixed yet.
  */
 const TEE_OFF_AT = process.env.TEE_OFF_AT ?? "";
+
+/**
+ * Taking entry money without a payment processor.
+ *
+ * PayPal and Interac e-transfer both settle somewhere this server cannot see
+ * — an inbox, a bank account — so there is no webhook to believe and no way
+ * to automate the "they paid" step. The organiser confirms it by hand from
+ * the admin page, and the whole design follows from that one fact:
+ *
+ *   - The player ID doubles as the payment reference, because the only way to
+ *     match an e-transfer to a signup is for the player to quote something,
+ *     and a name is not unique enough when two Gordons enter.
+ *   - A PIN is still minted only on confirmation, exactly as with a webhook,
+ *     so an unpaid signup is still inert.
+ *
+ * Set either or both. Square, if configured, keeps precedence — it can prove
+ * payment and a person cannot.
+ */
+const PAY_PAYPAL_URL = process.env.PAY_PAYPAL_URL ?? "";
+const PAY_ETRANSFER_EMAIL = process.env.PAY_ETRANSFER_EMAIL ?? "";
+const PAY_NOTE = process.env.PAY_NOTE ?? "";
+const MANUAL_CONFIGURED = PAY_PAYPAL_URL !== "" || PAY_ETRANSFER_EMAIL !== "";
+/** `manual` forces it even with Square present; unset picks whichever works. */
+const ENTRY_MODE =
+  (process.env.ENTRY_MODE ?? "").toLowerCase() === "manual"
+    ? "manual"
+    : square.isConfigured()
+      ? "square"
+      : MANUAL_CONFIGURED
+        ? "manual"
+        : "closed";
+
+/** What a player is told to do with their money. Public — holds no secret. */
+function paymentInstructions(playerId) {
+  return {
+    amountCents: ENTRY_FEE_CENTS,
+    currency: CURRENCY,
+    // Quoted by the player, read by the organiser. The one link between a
+    // payment and a signup.
+    reference: playerId,
+    paypalUrl: PAY_PAYPAL_URL || null,
+    etransferEmail: PAY_ETRANSFER_EMAIL || null,
+    note: PAY_NOTE || null,
+  };
+}
+
 /** Guards the credential re-issue endpoint. Unset leaves it closed. */
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? "";
 /**
@@ -524,7 +570,11 @@ const server = createServer(async (req, res) => {
         tournament: TOURNAMENT,
         entryFeeCents: ENTRY_FEE_CENTS,
         currency: CURRENCY,
-        acceptingSignups: square.isConfigured(),
+        acceptingSignups: ENTRY_MODE !== "closed",
+        entryMode: ENTRY_MODE,
+        // So the signup page can show how to pay before anyone fills the form.
+        // No reference yet — there is no player to reference.
+        payment: ENTRY_MODE === "manual" ? paymentInstructions(null) : null,
       });
     }
 
@@ -542,7 +592,7 @@ const server = createServer(async (req, res) => {
       }
       if (name.length < 2 || name.length > 60) return json(res, 400, { error: "Please give your full name." });
       if (!looksLikeEmail(playerEmail)) return json(res, 400, { error: "Please give a valid email address." });
-      if (!square.isConfigured()) {
+      if (ENTRY_MODE === "closed") {
         return json(res, 503, { error: "Signups are not open yet — payment is not configured." });
       }
 
@@ -550,6 +600,18 @@ const server = createServer(async (req, res) => {
       if (!created.ok) {
         return json(res, 409, {
           error: "That email is already registered. Check your inbox for your Player ID and PIN.",
+        });
+      }
+
+      // Paying by PayPal or e-transfer: the player is registered and told what
+      // to send and what to quote. No PIN yet — it is minted when an organiser
+      // confirms the money arrived, exactly as the webhook would.
+      if (ENTRY_MODE === "manual") {
+        log(`signup ${created.playerId} (manual payment, awaiting confirmation)`);
+        return json(res, 200, {
+          playerId: created.playerId,
+          entryMode: "manual",
+          payment: paymentInstructions(created.playerId),
         });
       }
 
@@ -870,6 +932,28 @@ const server = createServer(async (req, res) => {
         return json(res, 403, { error: "forbidden" });
       }
       return json(res, 200, { players: db.allPlayers() });
+    }
+
+    // "The money arrived." With PayPal and e-transfer there is no webhook to
+    // believe, so a person is the oracle — and this is the only way a player
+    // ever becomes playable in manual mode. It mints the PIN and mails it, the
+    // same path the Square webhook takes, so there is one route to a
+    // credential rather than two that can drift apart.
+    if (req.method === "POST" && url.pathname === "/admin/mark-paid") {
+      if (ADMIN_TOKEN === "" || bearerFrom(req) !== ADMIN_TOKEN) {
+        return json(res, 403, { error: "forbidden" });
+      }
+      const body = await readBody(req);
+      const paid = roster.markPaidById(String(body.playerId ?? "").trim());
+      if (!paid.ok) return json(res, 404, { error: "unknown player" });
+      // A double-click is a slow page, not a second payment. Say so and stop,
+      // rather than silently issuing a second PIN that breaks the first.
+      if (paid.alreadyPaid) {
+        return json(res, 200, { ok: true, alreadyPaid: true, emailed: false });
+      }
+      const issued = await issueCredentials(paid.entry);
+      log(`admin confirmed payment for ${paid.entry.playerId} (emailed=${issued.sent})`);
+      return json(res, 200, { ok: true, alreadyPaid: false, emailed: issued.sent, reason: issued.reason });
     }
 
     // Clear a lockout, for the player who fumbled their own PIN ten times or

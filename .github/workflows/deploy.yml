@@ -1,13 +1,21 @@
 name: Deploy PokerSt8ts to GitHub Pages
 
 # Builds the static Vite app and publishes dist/ to GitHub Pages.
-# Runs on pushes to main (production) and on the initial port branch so the
-# site can go live before the PR is merged; also runnable on demand.
+#
+# On demand only, because GitHub Pages is not enabled on this repository and
+# so this has never once succeeded — every run since 20 July failed at
+# configure-pages with "Resource not accessible by integration", and a
+# workflow that is always red teaches everyone to ignore red, which costs
+# more than it is worth now that CI actually checks something.
+#
+# To turn it back on: enable Pages under Settings → Pages (source: GitHub
+# Actions), run this once from the Actions tab to confirm it works, and then
+# restore the `push: branches: [main]` trigger.
+#
+# Note this publishes the static game only — solo play. The tournament needs
+# the relay, which is a server and cannot run on Pages; that deployment is
+# Lightsail, see DEPLOY.md.
 on:
-  push:
-    branches:
-      - main
-      - claude/pokersstraights-solo-port-mf2g4u
   workflow_dispatch:
 
 # Permissions the Pages deploy action needs.

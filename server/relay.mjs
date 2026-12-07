@@ -386,6 +386,19 @@ async function issueCredentials(entry) {
       `PAID BUT NOT EMAILED: ${entry.playerId} — ${result.reason}. ` +
         `They have paid and cannot play until someone re-issues their credentials.`,
     );
+    // Only when the mail did not go: hand the plaintext back to the caller so
+    // an organiser can read it to the player.
+    //
+    // Paying by card, a failed email is survivable — the player is redirected
+    // with a claim ticket and collects it from the return screen. Paying by
+    // e-transfer there is no redirect and so no ticket, which left email as
+    // the single path to a credential: mail down meant a PIN minted, withheld
+    // from the log (rightly), and reaching nobody. Paid and unable to play.
+    //
+    // Showing a PIN on a screen is a real weakening, so it is confined to the
+    // case that needs it. When the mail sent, the player has it and nobody
+    // else needs to see it.
+    return { ...result, pin: issued.pin };
   }
   return result;
 }
@@ -924,7 +937,8 @@ const server = createServer(async (req, res) => {
       // if the first email went astray, it should stop working.
       const issued = await issueCredentials(player);
       log(`admin re-issued credentials for ${player.playerId} (emailed=${issued.sent})`);
-      return json(res, 200, { ok: true, emailed: issued.sent, reason: issued.reason });
+      // `pin` is present only when the mail failed — see issueCredentials.
+      return json(res, 200, { ok: true, emailed: issued.sent, reason: issued.reason, pin: issued.pin });
     }
 
     // The organiser's page. It carries no data and no secrets — everything it
@@ -972,7 +986,10 @@ const server = createServer(async (req, res) => {
       }
       const issued = await issueCredentials(paid.entry);
       log(`admin confirmed payment for ${paid.entry.playerId} (emailed=${issued.sent})`);
-      return json(res, 200, { ok: true, alreadyPaid: false, emailed: issued.sent, reason: issued.reason });
+      // `pin` is present only when the mail failed — see issueCredentials.
+      return json(res, 200, {
+        ok: true, alreadyPaid: false, emailed: issued.sent, reason: issued.reason, pin: issued.pin,
+      });
     }
 
     // Clear a lockout, for the player who fumbled their own PIN ten times or

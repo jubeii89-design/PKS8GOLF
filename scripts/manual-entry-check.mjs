@@ -150,6 +150,33 @@ await page.waitForTimeout(400);
   db2.close();
 }
 
+// --- the signup page a player actually uses ----------------------------
+// The server returning instructions is only half of it: the page used to
+// treat a missing checkout URL as a failure, so a registered player would
+// have been told their entry had not worked.
+if (process.env.SIGNUP_URL) {
+  const sp = await browser.newPage({ viewport: { width: 900, height: 1000 } });
+  const spErrors = [];
+  sp.on("pageerror", (e) => spErrors.push(String(e)));
+  await sp.goto(process.env.SIGNUP_URL, { waitUntil: "networkidle" });
+  await sp.waitForSelector(".signup-form", { timeout: 8000 });
+  await sp.fill('input[name="name"]', "Grace Hopper");
+  await sp.fill('input[name="email"]', "grace@example.com");
+  await sp.click(".signup-submit");
+  await sp.waitForSelector(".pay-reference-value", { timeout: 8000 });
+
+  const shown = await sp.locator(".signup-card").innerText();
+  check(/registered/i.test(shown), "the page says they are registered, not that something went wrong");
+  const ref = (await sp.locator(".pay-reference-value").innerText()).trim();
+  check(ref.length > 0 && shown.includes(ref), `the reference is on screen (${ref})`);
+  check(shown.includes(ETRANSFER), "the e-transfer address is shown");
+  check(await sp.locator(".pay-method-link").count() === 1, "the PayPal link is shown");
+  check(!/\bPIN\b.*\d{6}/.test(shown), "no PIN is printed on the page");
+  check(spErrors.length === 0, `signup page has no errors (${spErrors.slice(0, 2).join(" | ")})`);
+  if (process.env.OUT_DIR) await sp.screenshot({ path: `${process.env.OUT_DIR}/signup-howtopay.png`, fullPage: true });
+  await sp.close();
+}
+
 check(!logLines.join("").match(/\b\d{6}\b/), "no PIN was written to the log");
 check(pageErrors.length === 0, `no page errors (${pageErrors.slice(0, 2).join(" | ")})`);
 

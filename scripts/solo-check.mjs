@@ -10,10 +10,9 @@
  * Usage:  BASE_URL=http://localhost:4173 node scripts/solo-check.mjs
  */
 import { chromium } from "playwright-core";
-import { existsSync, globSync } from "node:fs";
+import { chromiumPath } from "./lib/chromium.mjs";
 
-const EXE = process.env.CHROMIUM_PATH
-  ?? globSync(`${process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers"}/chromium-*/chrome-linux/chrome`).find(existsSync);
+const EXE = chromiumPath();
 const BASE = process.env.BASE_URL || "http://localhost:4173";
 
 let pass = 0, fail = 0;

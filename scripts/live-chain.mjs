@@ -9,15 +9,8 @@
  *   node scripts/live-chain.mjs
  */
 import { chromium } from "playwright-core";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
-function findChromium() {
-  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers";
-  const hits = globSync(`${root}/chromium-*/chrome-linux/chrome`);
-  if (hits[0] && existsSync(hits[0])) return hits[0];
-  throw new Error("Chromium not found; set CHROMIUM_PATH");
-}
 
 const BASE = process.env.BASE_URL || "http://localhost:4319";
 const RELAY = process.env.RELAY_URL || "http://127.0.0.1:8794";

@@ -19,6 +19,7 @@ import { join, extname } from "node:path";
 import { createServer } from "node:http";
 import { chromium } from "playwright-core";
 import { Db } from "../server/db.mjs";
+import { Roster } from "../server/roster.mjs";
 import { chromiumPath } from "./lib/chromium.mjs";
 
 const PORT = 8977;
@@ -217,6 +218,33 @@ const signupUrl = process.env.SIGNUP_URL ?? (await buildAndServeSignup());
   if (process.env.OUT_DIR) await sp.screenshot({ path: `${process.env.OUT_DIR}/signup-howtopay.png`, fullPage: true });
   await sp.close();
 }
+
+// --- the PIN must not simply vanish when mail is down -------------------
+// Paying by card a failed email is survivable: the player is redirected with
+// a claim ticket. Paying by e-transfer there is no redirect, so email was the
+// only path to a credential — mail down meant a PIN minted, correctly withheld
+// from the log, and reaching nobody. Paid, and unable to play.
+{
+  const db = new Db(DATA_DIR);
+  const c = new Roster(db).signup({ name: "Mail Isdown", email: "down@example.com" });
+  db.close();
+  const r = await (await post("/admin/mark-paid", { playerId: c.playerId }, TOKEN)).json();
+  check(r.emailed === false, "with no SMTP configured the mail does not send");
+  check(typeof r.pin === "string" && /^\d{6}$/.test(r.pin),
+    "and the PIN comes back so an organiser can read it to the player");
+  // It has to actually work, not just look like a PIN.
+  const join = await (await post("/join", { playerId: c.playerId, pin: r.pin })).json();
+  check(join.ok === true, "that PIN genuinely lets them in");
+  check(!logLines.join("").includes(r.pin), "and it still never reaches the log");
+}
+
+// The weakening is confined to the failure. When the mail sends, the player
+// has the PIN and nobody else needs to see it.
+check(
+  !("pin" in JSON.parse(JSON.stringify(
+    await (await post("/admin/mark-paid", { playerId: created.playerId }, TOKEN)).json()))),
+  "no PIN is handed back for a player who was already paid",
+);
 
 check(!logLines.join("").match(/\b\d{6}\b/), "no PIN was written to the log");
 check(pageErrors.length === 0, `no page errors (${pageErrors.slice(0, 2).join(" | ")})`);

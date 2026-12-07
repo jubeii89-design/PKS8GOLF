@@ -55,6 +55,14 @@
   .empty { color: var(--dim); padding: 14px 0; text-align: center; font-size: 13px; }
   .muted { color: var(--dim); font-size: 12px; }
   #gate { max-width: 380px; margin: 60px auto; }
+  .pin-reveal {
+    display: block;
+    margin: 10px 0 6px;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 24px;
+    letter-spacing: 0.08em;
+    color: #f2d67e;
+  }
 </style>
 </head>
 <body>
@@ -136,6 +144,38 @@ function say(text, good = true) {
   setTimeout(() => { el.hidden = true; }, 6000);
 }
 
+/**
+ * The player's PIN, shown because the email did not go.
+ *
+ * The server hands this over only in that case. It is the single existing
+ * copy — it is not in the log and it is not stored in plaintext — so it does
+ * not share the six-second timeout the other messages have, and it does not
+ * disappear on its own. The organiser reads it to the player and dismisses
+ * it when they are done.
+ */
+function showPin(name, playerId, pin) {
+  const el = $("msg");
+  el.replaceChildren();
+  el.className = "msg err";
+  el.hidden = false;
+
+  const head = document.createElement("div");
+  head.textContent = `The email to ${name} did not send. Read this to them — it is the only copy.`;
+  const code = document.createElement("strong");
+  code.className = "pin-reveal";
+  code.textContent = `${playerId}  /  ${pin}`;
+  const note = document.createElement("div");
+  note.className = "muted";
+  note.textContent = "Not written to the log or stored in plaintext. Once this is dismissed it is gone, "
+    + "and re-sending issues a different PIN.";
+
+  const dismiss = document.createElement("button");
+  dismiss.textContent = "Done";
+  dismiss.addEventListener("click", () => { el.replaceChildren(); el.hidden = true; });
+
+  el.append(head, code, note, dismiss);
+}
+
 function statTile(label, value, tone = "") {
   const d = document.createElement("div");
   d.className = `stat ${tone}`;
@@ -192,9 +232,9 @@ function playerRow(p, { withActions = true } = {}) {
     if (p.status === "paid") {
       td.appendChild(actionButton("Re-send PIN", async () => {
         const r = await api("/admin/reissue", { method: "POST", body: JSON.stringify({ playerId: p.playerId }) });
-        say(r.emailed
-          ? `New PIN emailed to ${p.name}. Their old PIN no longer works.`
-          : `New PIN issued for ${p.name}, but the email did NOT send (${r.reason ?? "unknown"}).`, r.emailed);
+        if (r.emailed) say(`New PIN emailed to ${p.name}. Their old PIN no longer works.`);
+        else if (r.pin) showPin(p.name, p.playerId, r.pin);
+        else say(`New PIN issued for ${p.name}, but the email did NOT send (${r.reason ?? "unknown"}).`, false);
         await refresh();
       }));
       td.appendChild(document.createTextNode(" "));
@@ -214,9 +254,11 @@ function playerRow(p, { withActions = true } = {}) {
         )) return;
         const r = await api("/admin/mark-paid", { method: "POST", body: JSON.stringify({ playerId: p.playerId }) });
         if (r.alreadyPaid) say(`${p.name} was already marked paid — nothing sent.`);
-        else say(r.emailed
-          ? `${p.name} marked paid. PIN emailed.`
-          : `${p.name} marked paid, but the email did NOT send (${r.reason ?? "unknown"}). Use Re-send PIN once mail is working.`, r.emailed);
+        else if (r.emailed) say(`${p.name} marked paid. PIN emailed.`);
+        // Paying by e-transfer there is no return screen to collect from, so
+        // if the mail failed this is the only way the player ever gets in.
+        else if (r.pin) showPin(p.name, p.playerId, r.pin);
+        else say(`${p.name} marked paid, but the email did NOT send (${r.reason ?? "unknown"}).`, false);
         await refresh();
       }));
     }

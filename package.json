@@ -32,7 +32,8 @@
     "manual:check": "npm run build:server && node scripts/manual-entry-check.mjs",
     "checks:server": "npm run config:check && npm run auth:check && npm run relay:check && npm run signup:check && npm run verify:check && npm run ops:check && npm run claim:check && npm run score:check && npm run sum:check && npm run resilience:check",
     "checks:browser": "npm run admin:check && npm run manual:check",
-    "config:check": "node scripts/config-check.mjs"
+    "config:check": "node scripts/config-check.mjs",
+    "demo": "node scripts/demo.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.61.1",

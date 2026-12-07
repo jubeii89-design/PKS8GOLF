@@ -35,9 +35,20 @@ export function chromiumPath() {
     const hit = globSync(pattern).sort().reverse().find(existsSync);
     if (hit) return hit;
   }
+  // Say what is true everywhere rather than assuming which environment this
+  // is. The first version of this message told the reader not to install a
+  // browser, because in the dev sandbox one is provided and a download is
+  // blocked — on a CI runner installing is precisely the fix, and the message
+  // sent whoever hit it the wrong way.
   throw new Error(
-    `no Chromium found. Looked for:\n  ${PATTERNS.join("\n  ")}\n` +
-    `Set CHROMIUM_PATH to point at one. Do not run "playwright install" — the ` +
-    `browser is provided by the image and a download will be blocked.`,
+    `no Chromium found under ${ROOT}. Looked for:\n  ${PATTERNS.join("\n  ")}\n\n` +
+    `Point CHROMIUM_PATH at a browser, or PLAYWRIGHT_BROWSERS_PATH at the ` +
+    `directory holding one.\n` +
+    `On CI: install one first — the repo depends on playwright-core, which ` +
+    `drives a browser but cannot fetch one — and set PLAYWRIGHT_BROWSERS_PATH ` +
+    `to the same directory for the install step and the run step, or they ` +
+    `will disagree.\n` +
+    `In a sandbox that already provides one, a download will be blocked; find ` +
+    `the existing browser instead.`,
   );
 }

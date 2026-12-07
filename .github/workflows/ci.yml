@@ -62,11 +62,16 @@ jobs:
       # The repo depends on playwright-core, which drives a browser but cannot
       # install one. Fetch the matching build here; the version is pinned to
       # package.json's playwright-core so the two cannot drift.
+      #
+      # Both steps share one explicit directory. The first attempt let the
+      # install use its default and tried to guess that path afterwards, got
+      # it wrong by one directory, and failed with the browser sitting on disk
+      # a few inches away. Naming it once removes the guess.
       - name: Install Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
         run: npx --yes playwright@1.61.1 install --with-deps chromium
-      # scripts/lib/chromium.mjs looks under PLAYWRIGHT_BROWSERS_PATH and knows
-      # the layouts Playwright has used. Point it at the runner's cache.
       - name: Admin and manual-entry checks
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/../.cache/ms-playwright
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
         run: npm run checks:browser

@@ -15,3 +15,6 @@ relay-data/
 
 # Compiled engine for the relay — built by npm run build:server
 server/lib/
+
+# Chromium fetched by CI for the browser checks.
+.pw-browsers/

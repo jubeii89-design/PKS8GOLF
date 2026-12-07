@@ -12,10 +12,11 @@
  *
  * Usage:  node scripts/manual-entry-check.mjs
  */
-import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, extname } from "node:path";
+import { createServer } from "node:http";
 import { chromium } from "playwright-core";
 import { Db } from "../server/db.mjs";
 import { chromiumPath } from "./lib/chromium.mjs";
@@ -27,7 +28,11 @@ const ETRANSFER = "tournament@example.com";
 const PAYPAL = "https://paypal.me/example/25";
 
 const children = [];
-const killOnExit = () => { for (const c of children) { try { c.kill("SIGKILL"); } catch {} } };
+const servers = [];
+const killOnExit = () => {
+  for (const c of children) { try { c.kill("SIGKILL"); } catch {} }
+  for (const s of servers) { try { s.close(); } catch {} }
+};
 process.on("exit", killOnExit);
 process.on("uncaughtException", (e) => { console.error(e); killOnExit(); process.exit(1); });
 
@@ -150,15 +155,51 @@ await page.waitForTimeout(400);
   db2.close();
 }
 
+/**
+ * Build the signup page against this test relay and serve it.
+ *
+ * Vite bakes VITE_RELAY_URL in at build time, so the page cannot be pointed
+ * at a relay afterwards — it has to be built for this one. The build is
+ * sub-second, which is cheap enough to do here and much cheaper than an
+ * assertion that silently does not run.
+ */
+async function buildAndServeSignup() {
+  const out = join(DATA_DIR, "site");
+  execFileSync("npx", ["vite", "build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"], {
+    cwd: new URL("..", import.meta.url).pathname,
+    env: { ...process.env, VITE_RELAY_URL: base },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
+  const server = createServer((req, res) => {
+    let file = join(out, decodeURIComponent(new URL(req.url, "http://x").pathname));
+    if (file.endsWith("/")) file += "index.html";
+    try {
+      const body = readFileSync(file);
+      res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" });
+      res.end(body);
+    } catch { res.writeHead(404).end("not found"); }
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  servers.push(server);
+  return `http://127.0.0.1:${server.address().port}/signup/`;
+}
+
 // --- the signup page a player actually uses ----------------------------
 // The server returning instructions is only half of it: the page used to
 // treat a missing checkout URL as a failure, so a registered player would
 // have been told their entry had not worked.
-if (process.env.SIGNUP_URL) {
+//
+// This built and served itself only when SIGNUP_URL was set, which meant it
+// quietly did nothing under `npm run checks` — six assertions that looked
+// like coverage and were not running. So it builds its own copy, pointed at
+// this relay, and a failure to do so is a failure rather than a silence.
+const signupUrl = process.env.SIGNUP_URL ?? (await buildAndServeSignup());
+{
   const sp = await browser.newPage({ viewport: { width: 900, height: 1000 } });
   const spErrors = [];
   sp.on("pageerror", (e) => spErrors.push(String(e)));
-  await sp.goto(process.env.SIGNUP_URL, { waitUntil: "networkidle" });
+  await sp.goto(signupUrl, { waitUntil: "networkidle" });
   await sp.waitForSelector(".signup-form", { timeout: 8000 });
   await sp.fill('input[name="name"]', "Grace Hopper");
   await sp.fill('input[name="email"]', "grace@example.com");

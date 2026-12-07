@@ -102,6 +102,12 @@ const relay = spawn(process.execPath, ["server/relay.mjs"], {
     PORT: String(RELAY_PORT),
     DATA_DIR,
     AS400_URL: "http://127.0.0.1:9/unused",
+    // The rate limiter is checked before validation, and rightly so — it is
+    // cheaper. But it means a run of validation cases hits 429 and every
+    // assertion about a 400 passes or fails for the wrong reason. Raised
+    // here so this suite tests what it says it tests. The limit itself is
+    // covered in ops-check.mjs, which sets SIGNUP_LIMIT=3 and asserts the 429.
+    SIGNUP_LIMIT: "500",
     SQUARE_API_BASE: `http://127.0.0.1:${SQUARE_PORT}`,
     SQUARE_ACCESS_TOKEN: "test-token",
     SQUARE_LOCATION_ID: "TESTLOC",
@@ -160,6 +166,35 @@ check(linkRequests[0]?.pre_populated_data?.buyer_email === "gordon@example.com",
 // --- validation ---
 check((await post("/signup", { name: "A", email: "x@y.co" })).status === 400, "a one-character name is refused");
 check((await post("/signup", { name: "Real Name", email: "not-an-email" })).status === 400, "a bad email is refused");
+
+// Addresses crafted to confuse an RFC 5322 parser. Each of these has had a
+// published advisory behind it, and the worst delivers the mail to a domain
+// the header never named — which here means a PIN sent to someone else.
+// This address comes from a public form, so none of them may reach the
+// mailer, patched or not.
+for (const bait of [
+  '"a>b"@example.com',
+  "a;b@example.com",
+  "a(b)c@example.com",
+  "a<b>@example.com",
+  "real@example.com>attacker@evil.test",
+  "a,b@example.com",
+  "a:b@example.com",
+]) {
+  check((await post("/signup", { name: "Parser Bait", email: bait })).status === 400,
+    `refuses address-parser bait: ${bait}`);
+}
+
+// ...without turning away people who actually exist. Checked against the
+// exact accepted statuses, not "anything but 400": a rate-limited 429 would
+// satisfy that and prove nothing about the validator.
+let alsoRegistered = 0;
+for (const real of ["ada.lovelace@example.co.uk", "ada+golf@example.com", "o'brien@example.ie"]) {
+  const r = await post("/signup", { name: "Real Person", email: real });
+  const accepted = r.status === 200 || r.status === 409;
+  if (r.status === 200) alsoRegistered++;
+  check(accepted, `still accepts a real address: ${real} (got ${r.status})`);
+}
 check((await post("/signup", { name: "Gordon Again", email: "gordon@example.com" })).status === 409,
   "the same email cannot register twice");
 
@@ -227,7 +262,13 @@ check(otherRes.ignored === true, "an unrelated Square event is ignored cleanly")
 
 // --- health reflects reality ---
 const health = await (await fetch(`${base}/health`)).json();
-check(health.registered === 1 && health.paid === 1, `health reports the roster (${health.registered}/${health.paid})`);
+// Derived, not hardcoded: Gordon plus whichever valid addresses the
+// validation cases above registered. A literal here breaks every time a new
+// signup case is added, and the obvious fix — bumping the number — quietly
+// stops the assertion meaning anything.
+const expectRegistered = 1 + alsoRegistered;
+check(health.registered === expectRegistered && health.paid === 1,
+  `health reports the roster (${health.registered}/${health.paid}, expected ${expectRegistered}/1)`);
 check(health.email === "smtp", "health reports the configured mail path");
 check(health.webhooksVerifiable === true, "health confirms webhooks can be verified");
 

@@ -36,9 +36,19 @@ Signups stay closed until Square is configured — the server will not pretend t
 charge anyone. Everything here is an environment variable; **none of these
 values belong in the repository.**
 
+There are two ways to take entry money. Square's hosted checkout proves a
+payment by itself; PayPal and e-transfer settle somewhere this server cannot
+see, so an organiser confirms those by hand from `/admin`. Configure either
+or both — with both present Square wins, because it can prove payment and a
+person cannot.
+
 | Variable | Meaning |
 |---|---|
-| `SQUARE_ACCESS_TOKEN` | Square API token. Required for signups to open. |
+| `ENTRY_MODE` | `manual` forces PayPal/e-transfer even with Square configured. Unset picks Square when it is configured, manual when it is not, and `closed` when neither is. |
+| `PAY_ETRANSFER_EMAIL` | Where players send an Interac e-transfer. |
+| `PAY_PAYPAL_URL` | A PayPal link, e.g. a paypal.me address. |
+| `PAY_NOTE` | Free text shown with the payment instructions. |
+| `SQUARE_ACCESS_TOKEN` | Square API token. Required for Square checkout. |
 | `SQUARE_LOCATION_ID` | Which Square location the entry fee belongs to. |
 | `SQUARE_ENVIRONMENT` | `sandbox` (default) or `production`. |
 | `SQUARE_WEBHOOK_KEY` | Signature key. Without it every payment confirmation is refused. |
@@ -48,7 +58,11 @@ values belong in the repository.**
 | `ENTRY_FEE_CENTS` | Entry fee in cents. Default `2500` (CA$25.00). |
 | `CURRENCY` | Default `CAD`. |
 | `PLAY_URL` | Link put in the email. |
-| `TOURNAMENT_NAME` / `_CHARITY` / `_DATE` / `_TEE_OFF` / `_CONTACT` | Shown on the signup page and in the email. |
+| `TOURNAMENT_NAME` | Shown on the signup page and in the email. |
+| `TOURNAMENT_CHARITY` | Who the entry fees go to. |
+| `TOURNAMENT_DATE` | Free text, e.g. `Saturday 12 October 2026`. |
+| `TOURNAMENT_TEE_OFF` | Free text, e.g. `9:00 AM`. |
+| `TOURNAMENT_CONTACT` | Where a player asks a question. |
 | `SESSION_SECRET` | Signs session tokens. Unset means a random one, so a restart ejects players mid-round. **Set it.** |
 | `TEE_OFF_AT` | ISO timestamp after which nobody new may start. Unset means no cutoff. |
 | `ADMIN_TOKEN` | Guards `/admin/*`. Unset leaves those endpoints closed. |
@@ -122,6 +136,7 @@ one path or the other.
 | `GET` | `/leaderboard?playerId=` | Current standings, caller flagged as `You` |
 | `POST` | `/join` | Check credentials, open a round, issue a session token and deck seed |
 | `POST` | `/claim` | Exchange the ticket in Square's return URL for the player's credentials |
+| `POST` | `/admin/mark-paid` | Confirm a PayPal/e-transfer payment: marks paid, mints the PIN, emails it |
 | `POST` | `/admin/reissue` | Re-send a paid player's credentials with a fresh PIN |
 | `GET` | `/admin/attention` | Who paid but has no PIN, or paid but never played |
 | `POST` | `/admin/unlock` | Clear a player's PIN lockout |

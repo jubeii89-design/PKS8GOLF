@@ -1,0 +1,108 @@
+# The one place the domain is written down.
+#
+# bootstrap.sh copies this to /etc/caddy/Caddyfile and substitutes the
+# domain. Caddy obtains and renews the TLS certificate itself — it needs
+# port 80 AND port 443 reachable, which on Lightsail means opening two
+# firewalls, not one. See DEPLOY-LIGHTSAIL.md step 4.
+
+pks8golf.example.com {
+
+	encode zstd gzip
+
+	# --- matchers ------------------------------------------------------
+	#
+	# Declared up front because the `handle` blocks below are evaluated in
+	# the order written and are mutually exclusive. That ordering is what
+	# makes the admin guard and the /signup split reliable, so the
+	# structure stays flat and obvious rather than clever.
+
+	# The organiser's page holds the admin token and can confirm payments
+	# and re-issue credentials, so it does not belong on the open
+	# internet. Anything from elsewhere is matched first and told nothing.
+	#
+	# Replace the address with your own: curl -s https://api.ipify.org
+	@adminFromElsewhere {
+		path /admin /admin/*
+		not remote_ip 203.0.113.4
+	}
+	@admin path /admin /admin/*
+
+	# `/signup` is both a relay endpoint (POST, from the signup form) and
+	# a static page (/signup/). A browser gets the page; a post gets the
+	# relay.
+	@signupPage {
+		path /signup
+		method GET HEAD
+	}
+	@signupPost path /signup
+
+	# Everything else the relay owns, listed explicitly rather than
+	# proxying by default, so a path nobody thought about is served as a
+	# missing file instead of reaching the tournament server.
+	@api path /health /tournament /claim /join /moves /round /leaderboard
+	@hooks path /webhooks/*
+
+	# --- routing -------------------------------------------------------
+
+	handle @adminFromElsewhere {
+		# 404 rather than 403: the page does not announce that it exists.
+		respond "Not found" 404
+	}
+
+	handle @admin {
+		# If you will be on a phone hotspot or club wifi and cannot pin an
+		# address, delete @adminFromElsewhere above and uncomment this
+		# instead. Generate the hash with: caddy hash-password
+		# basic_auth {
+		# 	organiser $2a$14$REPLACE_WITH_THE_HASH_CADDY_PRINTS
+		# }
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle @signupPage {
+		redir /signup/ 308
+	}
+
+	handle @signupPost {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle @hooks {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle @api {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	# The built Vite bundle. /, /play/ and /signup/ are separate pages, so
+	# the directory index does the routing. No single-page fallback — a
+	# wrong URL should 404, not silently load the title screen.
+	handle {
+		root * /opt/pks8golf/dist
+		file_server
+	}
+
+	# --- headers --------------------------------------------------------
+	# Vite emits content-hashed asset filenames, so those cache forever;
+	# the HTML must not, or a redeploy goes unnoticed.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	@html path / *.html
+	header @html Cache-Control "no-cache"
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/pks8golf.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+	}
+}

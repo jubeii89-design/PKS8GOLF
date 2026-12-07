@@ -1,0 +1,60 @@
+[Unit]
+Description=PKS8GOLF tournament relay
+Documentation=https://github.com/jubeii89-design/PKS8GOLF
+After=network-online.target
+Wants=network-online.target
+
+# If it crash-loops, keep trying rather than giving up on event day. This is
+# a [Unit] key, not a [Service] one — systemd ignores it silently in the
+# wrong section, which is how it was first written.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=pks8golf
+Group=pks8golf
+WorkingDirectory=/opt/pks8golf
+
+# Secrets live here, root-owned and chmod 600, so they are never in the
+# repository, never in a shell history, and never in `ps`.
+EnvironmentFile=/etc/pks8golf.env
+
+# Node 22 or newer: the relay stores everything in node:sqlite, which does
+# not exist before 22. On Node 22.5 to 23.3 it also needs
+# --experimental-sqlite added here; from 22.23 and on 24 it is unflagged.
+ExecStart=/usr/bin/node server/relay.mjs
+
+Restart=always
+RestartSec=2
+
+# Logs go to the journal: rotated, size-capped, and readable with
+#     journalctl -u pks8golf -f
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=pks8golf
+
+# --- hardening -------------------------------------------------------
+# The relay reads one env file and writes one data directory. Everything
+# else on the disk should be out of reach, so a bug in it cannot become a
+# problem for the rest of the machine.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+# The only writable paths it needs.
+ReadWritePaths=/var/lib/pks8golf
+
+# Headroom on a 1 GB instance while leaving room for Caddy. Raise if you
+# took a larger plan.
+MemoryMax=640M
+
+[Install]
+WantedBy=multi-user.target

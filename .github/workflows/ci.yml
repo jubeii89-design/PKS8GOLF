@@ -1,0 +1,72 @@
+name: CI
+
+# Every pull request, checked the way the project is actually checked.
+#
+# The point of this file is that nobody has to take a green tick on faith, so
+# it runs the suites that would catch a real regression rather than the three
+# that are quickest to configure:
+#
+#   typecheck + unit tests   the rules engine, pinned against the legacy port
+#   server checks            a real relay on a real port, driven over HTTP
+#   browser checks           the game and the admin page in a real browser
+#
+# Node 22, not 20: the relay stores everything in `node:sqlite`, which does
+# not exist before 22. On 20 every server check fails at import, and a
+# workflow that skips them would pass while verifying nothing of the server.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, unit tests, server checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # The server's own copy of the rules engine. The relay will not start
+      # without it, so a failure here is not a lint error.
+      - run: npm run build:server
+      - run: npm run build
+      # Nine suites that each boot a relay and drive it over HTTP. No browser
+      # needed, so this job stays fast and is the one that must always be green.
+      - run: npm run checks:server
+
+  browser:
+    name: Browser checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build:server
+      # The repo depends on playwright-core, which drives a browser but cannot
+      # install one. Fetch the matching build here; the version is pinned to
+      # package.json's playwright-core so the two cannot drift.
+      - name: Install Chromium
+        run: npx --yes playwright@1.61.1 install --with-deps chromium
+      # scripts/lib/chromium.mjs looks under PLAYWRIGHT_BROWSERS_PATH and knows
+      # the layouts Playwright has used. Point it at the runner's cache.
+      - name: Admin and manual-entry checks
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/../.cache/ms-playwright
+        run: npm run checks:browser
